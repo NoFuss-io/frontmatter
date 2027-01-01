@@ -44,7 +44,8 @@ fm/
 ├── internal/                # Core engine (package internal)
 │   ├── ast.go               # Program / Query interface / SelectQuery / UpdateQuery / AlterQuery / Expr nodes / operators / FieldType / LiteralKind
 │   ├── parse.go             # Recursive-descent cursor-based parser for the DSL
-│   ├── typecheck.go         # Static type check of ordering comparisons (run after each statement is parsed)
+│   ├── suggest.go           # "Did you mean" suggestions for unknown function names
+│   ├── typecheck.go         # Static check of function names and ordering comparisons (run after each statement is parsed)
 │   ├── parse_fuzz_test.go   # go test -fuzz fuzz target for ParseProgram
 │   ├── eval.go              # Value model, Cast pipeline, expression eval, list/scalar comparisons, Assign.Apply
 │   ├── eval_query.go        # Query.Eval implementations (select/update/alter projection + mutation)
@@ -420,7 +421,8 @@ time (e.g. `count:int = "hello"`); runtime cast failures handle the rest.
 
 After each statement is parsed, `checkQuery` (`typecheck.go`) walks every
 expression (select list, `where`, `sort by`, `set` values, function arguments)
-and rejects ordering comparisons whose operand types are statically known and
+and rejects calls to functions missing from `builtins` as syntax errors. It
+also rejects ordering comparisons whose operand types are statically known and
 never orderable. Each operand gets a class (numeric, temporal, string, list,
 unknown) from its field type, literal (date-formatted string literals count as
 temporal), operator, or a fixed function return type; string-returning

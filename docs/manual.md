@@ -102,7 +102,7 @@ Errors are written to `stderr`. Exit codes:
 | ---- | ------- |
 | 0    | Success: every file was processed. |
 | 1    | Execution error in at least one file, e.g. a failed cast in `set`. That file is skipped and left unchanged; other files are still processed. |
-| 2    | Error before execution: invalid flags or arguments, or a query parse error (unknown type, malformed expression, static type error). No file is read or written. |
+| 2    | Error before execution: invalid flags or arguments, or a query parse error (unknown type, unknown function, malformed expression, static type error). No file is read or written. |
 
 Errors in a `where` clause are not execution errors: the condition evaluates as falsey and the exit code is unaffected.
 

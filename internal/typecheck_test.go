@@ -1,8 +1,11 @@
 package internal
 
 import (
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/nofuss-io/frontmatter/docs"
 )
 
 func TestTypeCheckOrdering(t *testing.T) {
@@ -45,6 +48,7 @@ func TestTypeCheckOrdering(t *testing.T) {
 		{"list_literal_vs_int", `select from * where [1, 2] < 3`, `list < int 3`},
 		{"list_vs_list", `select from * where tags:list >= [1]`, `field tags:list >= list`},
 		{"func_vs_text", `select from * where length(title) > "x"`, `length() > string "x"`},
+		{"abs_vs_text", `select from * where abs(n) > "soon"`, `abs() > string "soon"`},
 
 		// Every clause is checked.
 		{"in_select", `select n:int > "x" from *`, `field n:int > string "x"`},
@@ -66,5 +70,47 @@ func TestTypeCheckOrdering(t *testing.T) {
 				t.Fatalf("error %q does not contain %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestUnknownFunction(t *testing.T) {
+	tests := []struct{ name, query string }{
+		{"in_select", `select xyz(title) from *`},
+		{"in_where", `select from * where xyz(title)`},
+		{"in_sort", `select from * sort by xyz(title)`},
+		{"in_set", `update * set a = xyz(title)`},
+		{"in_alter_where", `alter * drop a where xyz(title)`},
+		{"no_args", `select xyz() from *`},
+		{"nested", `select lower(xyz(title)) from *`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := ParseProgram(strings.NewReader(tc.query))
+			if err == nil {
+				t.Fatalf("ParseProgram(%q): expected unknown function error, got nil", tc.query)
+			}
+			if want := `syntax error: unknown function "xyz"`; !strings.Contains(err.Error(), want) {
+				t.Fatalf("error %q does not contain %q", err, want)
+			}
+		})
+	}
+}
+
+// TestFunctionsMatchDocs checks that docs/functions.md lists exactly the
+// functions that exist.
+func TestFunctionsMatchDocs(t *testing.T) {
+	rows := regexp.MustCompile("(?m)^\\| `([a-z_]+)` \\|").FindAllSubmatch(docs.FunctionsMD, -1)
+	documented := map[string]bool{}
+	for _, m := range rows {
+		name := string(m[1])
+		documented[name] = true
+		if _, ok := builtins[name]; !ok {
+			t.Errorf("documented function %q does not exist", name)
+		}
+	}
+	for name := range builtins {
+		if !documented[name] {
+			t.Errorf("function %q is not documented in docs/functions.md", name)
+		}
 	}
 }
