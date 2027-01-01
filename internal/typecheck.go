@@ -30,24 +30,6 @@ type staticType struct {
 	desc  string // e.g. `int`, `string "soon"`, `field title:string`
 }
 
-// functionClass is the result class of built-in functions with a fixed return type.
-// String-returning functions are deliberately absent (unknown): their result may
-// hold a number or date (e.g. regexp_extract), and there is no way to cast an
-// expression, so ordering on them is left to runtime coercion.
-var functionClass = map[string]staticClass{
-	"length": classNumeric, "ceil": classNumeric, "floor": classNumeric,
-	"round": classNumeric, "mod": classNumeric, "sqrt": classNumeric,
-	"pow": classNumeric, "array_length": classNumeric, "year": classNumeric,
-	"month": classNumeric, "day": classNumeric, "date_diff": classNumeric,
-	"starts_with": classNumeric, "ends_with": classNumeric,
-	"contains_substr": classNumeric, "regexp_contains": classNumeric,
-	"array_contains": classNumeric,
-
-	"today": classTemporal,
-
-	"split": classList, "array_concat": classList, "distinct": classList,
-}
-
 func classOfType(t FieldType) staticClass {
 	switch t {
 	case TypeBool, TypeInt, TypeNumber:
@@ -100,10 +82,7 @@ func typeOf(e Expr) staticType {
 		}
 		return staticType{classNumeric, "bool"}
 	case FuncExpr:
-		if c, ok := functionClass[e.Name]; ok {
-			return staticType{c, e.Name + "()"}
-		}
-		return staticType{classUnknown, e.Name + "()"}
+		return staticType{builtins[e.Name].result, e.Name + "()"}
 	}
 	return staticType{classUnknown, "expression"}
 }

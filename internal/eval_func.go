@@ -8,53 +8,64 @@ import (
 	"unicode/utf8"
 )
 
-// builtins maps the lowercase name of every built-in function to its
-// implementation. Calls to names missing here are rejected when a query is parsed
+// builtin is a built-in function.
+type builtin struct {
+	// result is the class of the return value, used to type-check ordering
+	// comparisons before execution. It is classUnknown if the type depends on
+	// the arguments, and for string-returning functions: their result may hold a
+	// number or date (e.g. regexp_extract), and there is no way to cast an
+	// expression, so ordering on them is left to runtime coercion.
+	result staticClass
+	eval   func(args []Expr, fm FrontMatter) Value
+}
+
+// builtins maps the lowercase name of every built-in function to its definition.
+// Calls to names missing here are rejected when a query is parsed
 // (see checkExpr).
-var builtins = map[string]func(args []Expr, fm FrontMatter) Value{
+var builtins = map[string]builtin{
 	// ── String ────────────────────────────────────────────────────────────────
-	"lower": func(args []Expr, fm FrontMatter) Value {
+	"lower": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnUnaryStr(args, fm, func(s string) Value {
 			return fnStr(strings.ToLower(s))
 		})
-	},
-	"upper": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"upper": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnUnaryStr(args, fm, func(s string) Value {
 			return fnStr(strings.ToUpper(s))
 		})
-	},
-	"length": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"length": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnUnaryStr(args, fm, func(s string) Value {
 			return fnInt(int64(utf8.RuneCountInString(s)))
 		})
-	},
-	"substr": fnSubstr,
-	"starts_with": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"substr": {classUnknown, fnSubstr},
+	"starts_with": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnBinaryStr(args, fm, func(s, t string) Value {
 			return fnBool(strings.HasPrefix(s, t))
 		})
-	},
-	"ends_with": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"ends_with": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnBinaryStr(args, fm, func(s, t string) Value {
 			return fnBool(strings.HasSuffix(s, t))
 		})
-	},
-	"contains_substr": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"contains_substr": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnBinaryStr(args, fm, func(s, t string) Value {
 			return fnBool(strings.Contains(s, t))
 		})
-	},
-	"trim": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"trim": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnTrim(args, fm, strings.TrimFunc, strings.Trim)
-	},
-	"ltrim": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"ltrim": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnTrim(args, fm, strings.TrimLeftFunc, strings.TrimLeft)
-	},
-	"rtrim": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"rtrim": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnTrim(args, fm, strings.TrimRightFunc, strings.TrimRight)
-	},
-	"replace": fnReplace,
-	"split": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"replace": {classUnknown, fnReplace},
+	"split": {classList, func(args []Expr, fm FrontMatter) Value {
 		return fnBinaryStr(args, fm, func(s, sep string) Value {
 			parts := strings.Split(s, sep)
 			vals := make([]Value, len(parts))
@@ -63,9 +74,9 @@ var builtins = map[string]func(args []Expr, fm FrontMatter) Value{
 			}
 			return Value{Kind: TypeList, Data: vals}
 		})
-	},
-	"concat": fnConcat,
-	"regexp_contains": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"concat": {classUnknown, fnConcat},
+	"regexp_contains": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnBinaryStr(args, fm, func(s, pat string) Value {
 			re, err := regexp.Compile(pat)
 			if err != nil {
@@ -73,8 +84,8 @@ var builtins = map[string]func(args []Expr, fm FrontMatter) Value{
 			}
 			return fnBool(re.MatchString(s))
 		})
-	},
-	"regexp_extract": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"regexp_extract": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnBinaryStr(args, fm, func(s, pat string) Value {
 			re, err := regexp.Compile(pat)
 			if err != nil {
@@ -89,11 +100,11 @@ var builtins = map[string]func(args []Expr, fm FrontMatter) Value{
 			}
 			return fnStr(m[0])
 		})
-	},
-	"to_string": fnToString,
+	}},
+	"to_string": {classUnknown, fnToString},
 
 	// ── Numeric ───────────────────────────────────────────────────────────────
-	"abs": func(args []Expr, fm FrontMatter) Value {
+	"abs": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnUnaryNum(args, fm, func(v Value) Value {
 			if v.Kind == TypeInt {
 				n := v.Data.(int64)
@@ -104,26 +115,26 @@ var builtins = map[string]func(args []Expr, fm FrontMatter) Value{
 			}
 			return Value{Kind: TypeNumber, Data: math.Abs(v.Data.(float64))}
 		})
-	},
-	"ceil": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"ceil": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnUnaryNum(args, fm, func(v Value) Value {
 			if v.Kind == TypeInt {
 				return v
 			}
 			return fnInt(int64(math.Ceil(v.Data.(float64))))
 		})
-	},
-	"floor": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"floor": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnUnaryNum(args, fm, func(v Value) Value {
 			if v.Kind == TypeInt {
 				return v
 			}
 			return fnInt(int64(math.Floor(v.Data.(float64))))
 		})
-	},
-	"round": fnRound,
-	"mod":   fnMod,
-	"sqrt": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"round": {classNumeric, fnRound},
+	"mod":   {classNumeric, fnMod},
+	"sqrt": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnUnaryNum(args, fm, func(v Value) Value {
 			f, err := Cast(v, TypeNumber)
 			if err != nil {
@@ -131,37 +142,37 @@ var builtins = map[string]func(args []Expr, fm FrontMatter) Value{
 			}
 			return Value{Kind: TypeNumber, Data: math.Sqrt(f.Data.(float64))}
 		})
-	},
-	"pow": fnPow,
-	"greatest": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"pow": {classNumeric, fnPow},
+	"greatest": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnMinMax(args, fm, false)
-	},
-	"least": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"least": {classUnknown, func(args []Expr, fm FrontMatter) Value {
 		return fnMinMax(args, fm, true)
-	},
-	"coalesce": fnCoalesce,
+	}},
+	"coalesce": {classUnknown, fnCoalesce},
 
 	// ── List ──────────────────────────────────────────────────────────────────
-	"array_length":    fnArrayLength,
-	"array_contains":  fnArrayContains,
-	"array_concat":    fnArrayConcat,
-	"distinct":        fnDistinct,
-	"array_to_string": fnArrayToString,
+	"array_length":    {classNumeric, fnArrayLength},
+	"array_contains":  {classNumeric, fnArrayContains},
+	"array_concat":    {classList, fnArrayConcat},
+	"distinct":        {classList, fnDistinct},
+	"array_to_string": {classUnknown, fnArrayToString},
 
 	// ── Date ──────────────────────────────────────────────────────────────────
-	"today": func(args []Expr, fm FrontMatter) Value {
+	"today": {classTemporal, func(args []Expr, fm FrontMatter) Value {
 		return Value{Kind: TypeDate, Data: time.Now().Truncate(24 * time.Hour)}
-	},
-	"year": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"year": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnDatePart(args, fm, func(t time.Time) int64 { return int64(t.Year()) })
-	},
-	"month": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"month": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnDatePart(args, fm, func(t time.Time) int64 { return int64(t.Month()) })
-	},
-	"day": func(args []Expr, fm FrontMatter) Value {
+	}},
+	"day": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnDatePart(args, fm, func(t time.Time) int64 { return int64(t.Day()) })
-	},
-	"date_diff": fnDateDiff,
+	}},
+	"date_diff": {classNumeric, fnDateDiff},
 }
 
 func evalFunc(e FuncExpr, fm FrontMatter) Value {
@@ -169,7 +180,7 @@ func evalFunc(e FuncExpr, fm FrontMatter) Value {
 	if !ok {
 		return Value{Null: true}
 	}
-	return fn(e.Args, fm)
+	return fn.eval(e.Args, fm)
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
