@@ -104,7 +104,7 @@ var builtins = map[string]builtin{
 	"to_string": {classUnknown, fnToString},
 
 	// ── Numeric ───────────────────────────────────────────────────────────────
-	"abs": {classUnknown, func(args []Expr, fm FrontMatter) Value {
+	"abs": {classNumeric, func(args []Expr, fm FrontMatter) Value {
 		return fnUnaryNum(args, fm, func(v Value) Value {
 			if v.Kind == TypeInt {
 				n := v.Data.(int64)
