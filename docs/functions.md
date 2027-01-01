@@ -1,6 +1,6 @@
 # Built-in Functions
 
-All functions return `NULL` on invalid arguments unless noted otherwise.
+All functions return `NULL` on invalid arguments unless noted otherwise. Calling an unknown function is a syntax error: the program halts with exit code 2 before any file is read.
 
 ---
 

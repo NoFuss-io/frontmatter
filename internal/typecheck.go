@@ -136,7 +136,8 @@ func checkOrdering(e BinExpr) error {
 		l.desc, orderingSymbol[e.Op], r.desc)
 }
 
-// checkExpr walks e and checks every ordering comparison in it.
+// checkExpr walks e, rejecting calls to unknown functions and ordering
+// comparisons that can never be true.
 func checkExpr(e Expr) error {
 	switch e := e.(type) {
 	case BinExpr:
@@ -158,6 +159,12 @@ func checkExpr(e Expr) error {
 			}
 		}
 	case FuncExpr:
+		if _, ok := builtins[e.Name]; !ok {
+			if s := suggestFunction(e.Name); s != "" {
+				return fmt.Errorf("syntax error: unknown function %q; did you mean %q?", e.Name, s)
+			}
+			return fmt.Errorf("syntax error: unknown function %q", e.Name)
+		}
 		for _, x := range e.Args {
 			if err := checkExpr(x); err != nil {
 				return err
@@ -167,7 +174,7 @@ func checkExpr(e Expr) error {
 	return nil
 }
 
-// checkQuery statically type-checks every expression in a parsed query.
+// checkQuery statically checks every expression in a parsed query.
 func checkQuery(q Query) error {
 	base := q.q()
 	exprs := append([]Expr{}, base.Select...)
